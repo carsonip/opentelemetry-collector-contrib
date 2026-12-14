@@ -73,7 +73,7 @@ service:
 
 ### HTTP settings
 
-The Elasticsearch exporter supports common [HTTP Configuration Settings][confighttp]. Gzip compression is enabled by default. To disable compression, set `compression` to `none`. Default Compression Level is set to 1 (gzip.BestSpeed).
+The Elasticsearch exporter supports common [HTTP Configuration Settings][confighttp]. Gzip compression is enabled by default. To disable compression, set `compression` to `none`. Set `compression` to `snappy` to send bulk bodies with the Snappy framing format (`Content-Encoding: snappy`); snappy has no compression level. Default Compression Level is set to 1 (gzip.BestSpeed) and applies to gzip only.
 As a consequence of supporting [confighttp], the Elasticsearch exporter also supports common [TLS Configuration Settings][configtls].
 
 ```yaml

@@ -318,6 +318,13 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		cfg.Retry.RetryOnDocumentStatus = cfg.Retry.RetryOnStatus
 	}
 
+	// Snappy has no level. Zero it here so a config that only sets
+	// compression: snappy does not keep the default gzip.BestSpeed, which
+	// confighttp rejects for snappy.
+	if cfg.ClientConfig.Compression == configcompression.TypeSnappy {
+		cfg.ClientConfig.CompressionParams.Level = 0
+	}
+
 	return nil
 }
 
@@ -342,8 +349,15 @@ func (cfg *Config) Validate() error {
 		canonicalAllowedModes[i] = canonicalName
 	}
 
-	if cfg.ClientConfig.Compression != "none" && cfg.ClientConfig.Compression != configcompression.TypeGzip {
-		return errors.New("compression must be one of [none, gzip]")
+	switch cfg.ClientConfig.Compression {
+	case "none", configcompression.TypeGzip, configcompression.TypeSnappy:
+	default:
+		return errors.New("compression must be one of [none, gzip, snappy]")
+	}
+	// Programmatic configs skip Unmarshal. Snappy has no level, and the
+	// default gzip.BestSpeed is rejected by confighttp.
+	if cfg.ClientConfig.Compression == configcompression.TypeSnappy {
+		cfg.ClientConfig.CompressionParams.Level = 0
 	}
 
 	if cfg.Retry.MaxRetries < 0 {

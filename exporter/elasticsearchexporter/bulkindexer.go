@@ -92,9 +92,16 @@ func bulkIndexerConfig(client elastictransport.Interface, config *Config, requir
 			maxDocRetries = config.Retry.MaxRetries
 		}
 	}
+	// CompressionNone leaves the body uncompressed. Gzip keeps the configured
+	// level. Snappy uses the framing format and ignores CompressionLevel.
+	compression := docappender.CompressionNone
 	var compressionLevel int
-	if config.ClientConfig.Compression == configcompression.TypeGzip {
+	switch config.ClientConfig.Compression {
+	case configcompression.TypeGzip:
+		compression = docappender.CompressionGzip
 		compressionLevel = int(config.ClientConfig.CompressionParams.Level)
+	case configcompression.TypeSnappy:
+		compression = docappender.CompressionSnappy
 	}
 	return docappender.BulkIndexerConfig{
 		Client:                  client,
@@ -102,6 +109,7 @@ func bulkIndexerConfig(client elastictransport.Interface, config *Config, requir
 		Pipeline:                config.Pipeline,
 		RetryOnDocumentStatus:   config.Retry.RetryOnDocumentStatus,
 		RequireDataStream:       requireDataStream,
+		Compression:             compression,
 		CompressionLevel:        compressionLevel,
 		PopulateFailedDocsInput: config.TelemetrySettings.LogFailedDocsInput,
 		PopulateIndexStats:      config.TelemetrySettings.IncludeDestinationIndex,
