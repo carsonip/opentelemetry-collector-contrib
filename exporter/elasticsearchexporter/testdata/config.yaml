@@ -71,6 +71,9 @@ elasticsearch/compression_none:
 elasticsearch/compression_gzip:
   endpoint: https://elastic.example.com:9200
   compression: gzip
+elasticsearch/compression_snappy:
+  endpoint: https://elastic.example.com:9200
+  compression: snappy
 elasticsearch/include_source_on_error:
   endpoint: https://elastic.example.com:9200
   include_source_on_error: true

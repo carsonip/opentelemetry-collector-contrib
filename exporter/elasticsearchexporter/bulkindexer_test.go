@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -733,6 +734,33 @@ func BenchmarkRequireDataStreamPayloadOverhead(b *testing.B) {
 				b.ReportMetric(float64(bi.UncompressedLen()), "uncompressed_payload_bytes")
 				b.ReportMetric(float64(bi.Len()), "payload_bytes")
 			}
+		})
+	}
+}
+
+func TestBulkIndexerConfigCompression(t *testing.T) {
+	tests := []struct {
+		name        string
+		compression configcompression.Type
+		level       int
+		want        docappender.Compression
+		wantLevel   int
+	}{
+		{name: "gzip", compression: configcompression.TypeGzip, level: gzip.BestSpeed, want: docappender.CompressionGzip, wantLevel: gzip.BestSpeed},
+		{name: "none", compression: "none", level: gzip.BestSpeed, want: docappender.CompressionNone},
+		{name: "snappy", compression: configcompression.TypeSnappy, level: gzip.BestSpeed, want: docappender.CompressionSnappy},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.ClientConfig.Endpoint = "http://localhost:9200"
+			cfg.ClientConfig.Compression = tt.compression
+			cfg.ClientConfig.CompressionParams.Level = configcompression.Level(tt.level)
+			require.NoError(t, cfg.Validate())
+
+			got := bulkIndexerConfig(nil, cfg, false, zap.NewNop())
+			assert.Equal(t, tt.want, got.Compression)
+			assert.Equal(t, tt.wantLevel, got.CompressionLevel)
 		})
 	}
 }

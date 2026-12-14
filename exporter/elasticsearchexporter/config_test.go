@@ -319,6 +319,16 @@ func TestConfig(t *testing.T) {
 			}),
 		},
 		{
+			id:         component.NewIDWithName(metadata.Type, "compression_snappy"),
+			configFile: "config.yaml",
+			expected: withDefaultConfig(func(cfg *Config) {
+				cfg.ClientConfig.Endpoint = "https://elastic.example.com:9200"
+
+				cfg.ClientConfig.Compression = configcompression.TypeSnappy
+				cfg.ClientConfig.CompressionParams.Level = 0
+			}),
+		},
+		{
 			id:         component.NewIDWithName(metadata.Type, "include_source_on_error"),
 			configFile: "config.yaml",
 			expected: withDefaultConfig(func(cfg *Config) {
@@ -507,9 +517,9 @@ func TestConfig_Validate(t *testing.T) {
 		"compression unsupported": {
 			config: withDefaultConfig(func(cfg *Config) {
 				cfg.Endpoints = []string{"http://test:9200"}
-				cfg.ClientConfig.Compression = configcompression.TypeSnappy
+				cfg.ClientConfig.Compression = configcompression.TypeZstd
 			}),
-			err: `compression must be one of [none, gzip]`,
+			err: `compression must be one of [none, gzip, snappy]`,
 		},
 		"duplicate metadata_keys specified": {
 			config: withDefaultConfig(func(cfg *Config) {
