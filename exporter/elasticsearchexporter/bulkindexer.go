@@ -209,7 +209,14 @@ func (s *syncBulkIndexer) StartSession(ctx context.Context) bulkIndexerSession {
 	docsReceivedAttr := metric.WithAttributeSet(attribute.NewSet(
 		getAttributesFromMetadataKeys(ctx, s.metadataKeys)...,
 	))
-	return &syncBulkIndexerSession{s: s, bi: bi, docsReceivedAttr: docsReceivedAttr}
+	return &syncBulkIndexerSession{
+		s:                s,
+		bi:               bi,
+		docsReceivedAttr: docsReceivedAttr,
+		// Retained so End can record documents accepted after the last Flush
+		// with the same metadata the session was started with.
+		sessionCtx: ctx,
+	}
 }
 
 // Close is a no-op.
@@ -218,9 +225,11 @@ func (*syncBulkIndexer) Close(context.Context) error {
 }
 
 type syncBulkIndexerSession struct {
-	s                *syncBulkIndexer
-	bi               *docappender.BulkIndexer
-	docsReceivedAttr metric.MeasurementOption
+	s                   *syncBulkIndexer
+	bi                  *docappender.BulkIndexer
+	docsReceivedAttr    metric.MeasurementOption
+	sessionCtx          context.Context
+	pendingDocsReceived int64
 }
 
 // Add adds an item to the sync bulk indexer session.
@@ -238,7 +247,9 @@ func (s *syncBulkIndexerSession) Add(ctx context.Context, index, docID, pipeline
 	if err != nil {
 		return err
 	}
-	s.s.telemetryBuilder.ElasticsearchDocsReceived.Add(ctx, 1, s.docsReceivedAttr)
+	// The labels do not depend on the document. Count the accept here and
+	// record one observation when this accept batch is flushed.
+	s.pendingDocsReceived++
 	// sending_queue operates on flush sizes based on pdata model whereas bulk
 	// indexers operate on ndjson. Force a flush if the ndjson size is too large.
 	// when the uncompressed length exceeds the configured max flush size.
@@ -248,13 +259,33 @@ func (s *syncBulkIndexerSession) Add(ctx context.Context, index, docID, pipeline
 	return nil
 }
 
-// End is a no-op.
-func (*syncBulkIndexerSession) End() {
+// End records any documents accepted since the last flush. Ending the session
+// does not flush them.
+func (s *syncBulkIndexerSession) End() {
 	// TODO acquire docappender.BulkIndexer from pool in StartSession, release here
+	s.recordDocsReceived(s.sessionCtx)
+}
+
+// recordDocsReceived emits one docs.received observation for documents accepted
+// since the previous observation. The sum matches the per-document counter.
+func (s *syncBulkIndexerSession) recordDocsReceived(ctx context.Context) {
+	n := s.pendingDocsReceived
+	if n == 0 {
+		return
+	}
+	s.pendingDocsReceived = 0
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.s.telemetryBuilder.ElasticsearchDocsReceived.Add(ctx, n, s.docsReceivedAttr)
 }
 
 // Flush flushes documents added to the bulk indexer session.
 func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
+	// Record before the retry loop. Documents that stay buffered for a
+	// per-document retry were already accepted, and a retry must not count
+	// them again.
+	s.recordDocsReceived(ctx)
 	var retryBackoff func(int) time.Duration
 	for attempts := 0; ; attempts++ {
 		if err := flushBulkIndexer(

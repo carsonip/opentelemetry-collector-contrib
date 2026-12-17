@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/elastic/elastic-transport-go/v8/elastictransport"
 	"github.com/elastic/go-docappender/v2"
@@ -299,6 +300,142 @@ func TestSyncBulkIndexerRequestRetriesMetric(t *testing.T) {
 			}, metricdatatest.IgnoreTimestamp())
 		})
 	}
+}
+
+func TestSyncBulkIndexerDocsReceivedOncePerBatch(t *testing.T) {
+	const docsCount = 4
+	var reqCnt atomic.Int64
+	cfg := Config{
+		QueueBatchConfig: configoptional.Default(exporterhelper.QueueBatchConfig{
+			NumConsumers: 1,
+		}),
+		MetadataKeys: []string{"x-test"},
+		Retry: RetrySettings{
+			Enabled:         true,
+			InitialInterval: time.Millisecond,
+			MaxInterval:     time.Millisecond,
+			MaxRetries:      2,
+			RetryOnStatus:   []int{http.StatusTooManyRequests},
+		},
+	}
+
+	esClient, err := elastictransport.New(elastictransport.Config{
+		URLs:         []*url.URL{{Scheme: "http", Host: "localhost:9200"}},
+		DisableRetry: true,
+		Transport: &mockTransport{
+			RoundTripFunc: func(r *http.Request) (*http.Response, error) {
+				body := bulkItemsResponse(docsCount, http.StatusCreated, false)
+				if r.URL.Path == "/_bulk" {
+					reqCnt.Add(1)
+					if reqCnt.Load() == 1 {
+						body = bulkItemsResponse(docsCount, http.StatusTooManyRequests, true)
+					}
+				}
+				return &http.Response{
+					Header: http.Header{
+						"X-Elastic-Product": []string{"Elasticsearch"},
+						"Content-Type":      []string{"application/json"},
+					},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					StatusCode: http.StatusOK,
+				}, nil
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	ct := componenttest.NewTelemetry()
+	tb, err := metadata.NewTelemetryBuilder(metadatatest.NewSettings(ct).TelemetrySettings)
+	require.NoError(t, err)
+
+	bi := newSyncBulkIndexer(esClient, &cfg, false, tb, zap.NewNop(), nil)
+	info := client.Info{Metadata: client.NewMetadata(map[string][]string{"x-test": {"test"}})}
+	ctx := client.NewContext(t.Context(), info)
+	session := bi.StartSession(ctx)
+	for range docsCount {
+		require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo":"bar"}`), nil, docappender.ActionCreate))
+	}
+	require.NoError(t, session.Flush(ctx))
+	session.End()
+	require.NoError(t, bi.Close(ctx))
+
+	// The first bulk response is a document-level retry, so Flush sends twice.
+	// docs.received counts the accept batch once.
+	assert.Equal(t, int64(2), reqCnt.Load())
+	metadatatest.AssertEqualElasticsearchDocsReceived(t, ct, []metricdata.DataPoint[int64]{
+		{
+			Value: docsCount,
+			Attributes: attribute.NewSet(
+				attribute.StringSlice("x-test", []string{"test"}),
+			),
+		},
+	}, metricdatatest.IgnoreTimestamp())
+}
+
+func TestSyncBulkIndexerDocsReceivedRecordedOnEnd(t *testing.T) {
+	const docsCount = 3
+	cfg := Config{
+		QueueBatchConfig: configoptional.Default(exporterhelper.QueueBatchConfig{
+			NumConsumers: 1,
+		}),
+		MetadataKeys: []string{"x-test"},
+	}
+	esClient, err := elastictransport.New(elastictransport.Config{
+		URLs: []*url.URL{{Scheme: "http", Host: "localhost:9200"}},
+		Transport: &mockTransport{
+			RoundTripFunc: func(*http.Request) (*http.Response, error) {
+				t.Fatal("End must record docs.received without flushing")
+				return nil, nil
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	ct := componenttest.NewTelemetry()
+	tb, err := metadata.NewTelemetryBuilder(metadatatest.NewSettings(ct).TelemetrySettings)
+	require.NoError(t, err)
+
+	bi := newSyncBulkIndexer(esClient, &cfg, false, tb, zap.NewNop(), nil)
+	info := client.Info{Metadata: client.NewMetadata(map[string][]string{"x-test": {"test"}})}
+	ctx := client.NewContext(t.Context(), info)
+	session := bi.StartSession(ctx)
+	for range docsCount {
+		require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo":"bar"}`), nil, docappender.ActionCreate))
+	}
+	session.End()
+	require.NoError(t, bi.Close(ctx))
+
+	metadatatest.AssertEqualElasticsearchDocsReceived(t, ct, []metricdata.DataPoint[int64]{
+		{
+			Value: docsCount,
+			Attributes: attribute.NewSet(
+				attribute.StringSlice("x-test", []string{"test"}),
+			),
+		},
+	}, metricdatatest.IgnoreTimestamp())
+}
+
+func bulkItemsResponse(n, status int, errors bool) string {
+	var buf strings.Builder
+	buf.WriteString(`{"errors":`)
+	if errors {
+		buf.WriteString("true")
+	} else {
+		buf.WriteString("false")
+	}
+	buf.WriteString(`,"items":[`)
+	for i := range n {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		if errors {
+			fmt.Fprintf(&buf, `{"create":{"_index":"foo","status":%d,"error":{"type":"es_rejected_execution_exception","reason":"busy"}}}`, status)
+			continue
+		}
+		fmt.Fprintf(&buf, `{"create":{"_index":"foo","status":%d}}`, status)
+	}
+	buf.WriteString(`]}`)
+	return buf.String()
 }
 
 func TestSyncBulkIndexerFlushErrorPermanence(t *testing.T) {
