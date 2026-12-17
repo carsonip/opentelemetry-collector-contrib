@@ -39,10 +39,23 @@ func (w *Writer) EndArray() {
 // Key writes a JSON object key with a preceding comma if first is false.
 // Returns false (the new value for the caller's "first" tracking variable).
 func (w *Writer) Key(k string, first bool) bool {
+	if safeASCII(k) {
+		// Common case: write [,]"key": with a single buffer write.
+		w.Buf.Grow(len(k) + 4)
+		b := w.Buf.AvailableBuffer()
+		if !first {
+			b = append(b, ',')
+		}
+		b = append(b, '"')
+		b = append(b, k...)
+		b = append(b, '"', ':')
+		w.Buf.Write(b)
+		return false
+	}
 	if !first {
 		w.Buf.WriteByte(',')
 	}
-	w.JSONString(k)
+	w.jsonStringSlow(k)
 	w.Buf.WriteByte(':')
 	return false
 }
@@ -115,12 +128,46 @@ func (w *Writer) ArrayComma(first bool) bool {
 // JSONString writes a JSON-escaped string (with surrounding quotes).
 // Uses the same HTML-safe escaping as go-structform and go-fastjson.
 func (w *Writer) JSONString(s string) {
+	if safeASCII(s) {
+		// Common case: nothing to escape. Write quote, contents and quote
+		// with a single buffer write.
+		w.Buf.Grow(len(s) + 2)
+		b := append(w.Buf.AvailableBuffer(), '"')
+		b = append(b, s...)
+		b = append(b, '"')
+		w.Buf.Write(b)
+		return
+	}
+	w.jsonStringSlow(s)
+}
+
+// safeASCII reports whether s consists only of ASCII bytes that need no
+// escaping. The scan is unrolled over a [256]uint8 table so that lookups by
+// byte need no bounds check, and non-ASCII bytes are rejected the same way.
+func safeASCII(s string) bool {
+	for len(s) >= 8 {
+		if escapeTable[s[0]]|escapeTable[s[1]]|escapeTable[s[2]]|escapeTable[s[3]]|
+			escapeTable[s[4]]|escapeTable[s[5]]|escapeTable[s[6]]|escapeTable[s[7]] != 0 {
+			return false
+		}
+		s = s[8:]
+	}
+	for i := 0; i < len(s); i++ {
+		if escapeTable[s[i]] != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// jsonStringSlow writes a JSON-escaped string that safeASCII rejected.
+func (w *Writer) jsonStringSlow(s string) {
 	w.Buf.WriteByte('"')
 	p := 0
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c < utf8.RuneSelf {
-			if htmlSafeSet[c] {
+			if escapeTable[c] == 0 {
 				i++
 				continue
 			}
@@ -173,20 +220,18 @@ func (w *Writer) JSONString(s string) {
 
 const hexChars = "0123456789abcdef"
 
-// htmlSafeSet matches go-structform's htmlEscapeSet (inverted): true means safe (no escape needed).
-var htmlSafeSet [utf8.RuneSelf]bool
+// escapeTable is non-zero for bytes that need escaping or are not ASCII
+// (those take the slow path): control characters, '"', '\\', '&', '<', '>'
+// and every byte >= utf8.RuneSelf.
+var escapeTable [256]uint8
 
 func init() {
-	for i := range htmlSafeSet {
-		htmlSafeSet[i] = true
+	for i := range escapeTable {
+		if i < 32 || i >= utf8.RuneSelf {
+			escapeTable[i] = 1
+		}
 	}
-	for i := range 32 {
-		htmlSafeSet[i] = false
-	}
-	for _, c := range `\"` {
-		htmlSafeSet[c] = false
-	}
-	for _, c := range "&<>" {
-		htmlSafeSet[c] = false
+	for _, c := range "\\\"&<>" {
+		escapeTable[c] = 1
 	}
 }
