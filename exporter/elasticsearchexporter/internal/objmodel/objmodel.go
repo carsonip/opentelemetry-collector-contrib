@@ -312,9 +312,15 @@ func (doc *Document) Dedup(protectedSet map[string]struct{}) {
 // serialization. The error return is always nil.
 func (doc *Document) Serialize(buf *bytes.Buffer, dedot bool, protectedSet map[string]struct{}) error {
 	doc.Dedup(protectedSet)
-	jw := jsonwriter.New(buf)
-	doc.writeJSON(jw, dedot)
+	buf.Write(doc.appendJSON(buf.AvailableBuffer(), dedot))
 	return nil
+}
+
+// appendJSON appends the document, which must have been deduplicated, to dst.
+func (doc *Document) appendJSON(dst []byte, dedot bool) []byte {
+	w := jsonwriter.New(dst)
+	doc.writeJSON(&w, dedot)
+	return w.Bytes()
 }
 
 func (doc *Document) writeJSON(w *jsonwriter.Writer, dedot bool) {

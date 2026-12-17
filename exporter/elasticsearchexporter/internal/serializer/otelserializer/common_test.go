@@ -40,15 +40,14 @@ func TestWriteAttributes_Deduplication(t *testing.T) {
 	require.Equal(t, 3, attributes.Len())
 
 	// Serialize using writeAttributes
-	var buf bytes.Buffer
-	w := newJSONWriter(&buf)
+	w := newJSONWriter(nil)
 	w.StartObject()
 	w.writeAttributes(attributes, false, true)
 	w.EndObject()
 
 	// Parse and verify the output
 	var result map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(buf.Bytes()))
+	decoder := json.NewDecoder(bytes.NewReader(w.Bytes()))
 	decoder.UseNumber()
 	require.NoError(t, decoder.Decode(&result))
 

@@ -13,7 +13,12 @@ import (
 )
 
 func (*Serializer) SerializeSpanEvent(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span, spanEvent ptrace.SpanEvent, idx elasticsearch.Index, buf *bytes.Buffer) {
-	w := newJSONWriter(buf)
+	buf.Write(appendSpanEvent(buf.AvailableBuffer(), resource, resourceSchemaURL, scope, scopeSchemaURL, span, spanEvent, idx))
+}
+
+// appendSpanEvent appends the serialized span event to dst.
+func appendSpanEvent(dst []byte, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span, spanEvent ptrace.SpanEvent, idx elasticsearch.Index) []byte {
+	w := newJSONWriter(dst)
 	w.StartObject()
 	first := true
 	first = w.writeTimestampField("@timestamp", spanEvent.Timestamp(), first)
@@ -35,10 +40,17 @@ func (*Serializer) SerializeSpanEvent(resource pcommon.Resource, resourceSchemaU
 	first = w.writeResource(resource, resourceSchemaURL, false, first)
 	_ = w.writeScope(scope, scopeSchemaURL, false, first)
 	w.EndObject()
+	return w.Bytes()
 }
 
 func (*Serializer) SerializeSpan(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span, idx elasticsearch.Index, buf *bytes.Buffer) error {
-	w := newJSONWriter(buf)
+	buf.Write(appendSpan(buf.AvailableBuffer(), resource, resourceSchemaURL, scope, scopeSchemaURL, span, idx))
+	return nil
+}
+
+// appendSpan appends the serialized span to dst.
+func appendSpan(dst []byte, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span, idx elasticsearch.Index) []byte {
+	w := newJSONWriter(dst)
 	w.StartObject()
 	first := true
 	first = w.writeTimestampField("@timestamp", span.StartTimestamp(), first)
@@ -59,7 +71,7 @@ func (*Serializer) SerializeSpan(resource pcommon.Resource, resourceSchemaURL st
 	first = w.writeResource(resource, resourceSchemaURL, false, first)
 	_ = w.writeScope(scope, scopeSchemaURL, false, first)
 	w.EndObject()
-	return nil
+	return w.Bytes()
 }
 
 func writeStatus(w *jsonWriter, status ptrace.Status, first bool) bool {

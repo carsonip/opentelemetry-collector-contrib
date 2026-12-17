@@ -13,7 +13,13 @@ import (
 )
 
 func (*Serializer) SerializeLog(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, record plog.LogRecord, idx elasticsearch.Index, buf *bytes.Buffer) error {
-	w := newJSONWriter(buf)
+	buf.Write(appendLog(buf.AvailableBuffer(), resource, resourceSchemaURL, scope, scopeSchemaURL, record, idx))
+	return nil
+}
+
+// appendLog appends the serialized log record to dst.
+func appendLog(dst []byte, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, record plog.LogRecord, idx elasticsearch.Index) []byte {
+	w := newJSONWriter(dst)
 	w.StartObject()
 	docTimeStamp := record.Timestamp()
 	if docTimeStamp.AsTime().UnixNano() == 0 {
@@ -38,7 +44,7 @@ func (*Serializer) SerializeLog(resource pcommon.Resource, resourceSchemaURL str
 	first = w.writeScope(scope, scopeSchemaURL, false, first)
 	writeLogBody(&w, record, first)
 	w.EndObject()
-	return nil
+	return w.Bytes()
 }
 
 func writeLogBody(w *jsonWriter, record plog.LogRecord, first bool) bool {

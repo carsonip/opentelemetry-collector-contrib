@@ -405,10 +405,9 @@ func TestValue_Serialize(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			var buf bytes.Buffer
-			w := jsonwriter.New(&buf)
-			test.value.writeJSON(w, false)
-			assert.Equal(t, test.want, buf.String())
+			w := jsonwriter.New(nil)
+			test.value.writeJSON(&w, false)
+			assert.Equal(t, test.want, string(w.Bytes()))
 		})
 	}
 }
