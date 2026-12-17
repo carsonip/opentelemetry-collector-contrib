@@ -4,9 +4,6 @@
 package otelserializer // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/otelserializer"
 
 import (
-	"bytes"
-	"encoding/hex"
-	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -16,11 +13,12 @@ import (
 )
 
 type jsonWriter struct {
-	*jsonwriter.Writer
+	jsonwriter.Writer
 }
 
-func newJSONWriter(buf *bytes.Buffer) jsonWriter {
-	return jsonWriter{Writer: jsonwriter.New(buf)}
+// newJSONWriter returns a writer that appends to dst.
+func newJSONWriter(dst []byte) jsonWriter {
+	return jsonWriter{Writer: jsonwriter.New(dst)}
 }
 
 // writeTimestampField writes "@timestamp" or similar with msec.nsec format.
@@ -29,13 +27,11 @@ func (w *jsonWriter) writeTimestampField(key string, timestamp pcommon.Timestamp
 	msec := nsec / 1e6
 	nsec -= msec * 1e6
 	first = w.Key(key, first)
-	w.Buf.WriteByte('"')
-	b := strconv.AppendUint(w.Buf.AvailableBuffer(), msec, 10)
-	w.Buf.Write(b)
-	w.Buf.WriteByte('.')
-	b = strconv.AppendUint(w.Buf.AvailableBuffer(), nsec, 10)
-	w.Buf.Write(b)
-	w.Buf.WriteByte('"')
+	w.RawByte('"')
+	w.Uint64Val(msec)
+	w.RawByte('.')
+	w.Uint64Val(nsec)
+	w.RawByte('"')
 	return first
 }
 
@@ -74,10 +70,7 @@ func (w *jsonWriter) writeTraceIDField(id pcommon.TraceID, first bool) bool {
 		return first
 	}
 	first = w.Key("trace_id", first)
-	w.Buf.WriteByte('"')
-	b := hex.AppendEncode(w.Buf.AvailableBuffer(), id[:])
-	w.Buf.Write(b)
-	w.Buf.WriteByte('"')
+	w.HexString(id[:])
 	return first
 }
 
@@ -86,10 +79,7 @@ func (w *jsonWriter) writeSpanIDField(key string, id pcommon.SpanID, first bool)
 		return first
 	}
 	first = w.Key(key, first)
-	w.Buf.WriteByte('"')
-	b := hex.AppendEncode(w.Buf.AvailableBuffer(), id[:])
-	w.Buf.Write(b)
-	w.Buf.WriteByte('"')
+	w.HexString(id[:])
 	return first
 }
 
@@ -183,10 +173,7 @@ func (w *jsonWriter) writeValue(val pcommon.Value, stringifyMaps bool) {
 	case pcommon.ValueTypeInt:
 		w.Int64Val(val.Int())
 	case pcommon.ValueTypeBytes:
-		w.Buf.WriteByte('"')
-		b := hex.AppendEncode(w.Buf.AvailableBuffer(), val.Bytes().AsRaw())
-		w.Buf.Write(b)
-		w.Buf.WriteByte('"')
+		w.HexString(val.Bytes().AsRaw())
 	case pcommon.ValueTypeMap:
 		if stringifyMaps {
 			w.JSONString(val.AsString())
@@ -266,7 +253,7 @@ func (w *jsonWriter) writeGeolocationAttributes(attributes pcommon.Map, first bo
 			first = w.Key(k, first)
 			w.StartArray()
 			w.Float64Val(geo.lon)
-			w.Buf.WriteByte(',')
+			w.RawByte(',')
 			w.Float64Val(geo.lat)
 			w.EndArray()
 			continue

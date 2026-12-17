@@ -4,7 +4,6 @@
 package jsonwriter
 
 import (
-	"bytes"
 	"encoding/json"
 	"math"
 	"testing"
@@ -49,21 +48,19 @@ func TestFloat64Val(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Pre-grow and write prior content so AvailableBuffer returns a
-			// slice that shares the buffer's internal backing array. Without
-			// this, the corruption does not manifest because the append in
-			// strconv.AppendFloat allocates a fresh slice.
-			var buf bytes.Buffer
-			buf.Grow(64)
-			buf.WriteString(`{"v":`)
+			// Write after prior content, with spare capacity, so that the
+			// number is formatted and ".0" is inserted in place within the
+			// backing array that already holds the prefix.
+			dst := make([]byte, 0, 64)
+			dst = append(dst, `{"v":`...)
 
-			w := New(&buf)
+			w := New(dst)
 			w.Float64Val(tt.input)
-			buf.WriteByte('}')
+			out := append(w.Bytes(), '}')
 
-			raw := buf.String()
-			// Verify the resulting buffer is valid JSON.
-			require.True(t, json.Valid(buf.Bytes()), "invalid JSON produced: %s", raw)
+			raw := string(out)
+			// Verify the result is valid JSON.
+			require.True(t, json.Valid(out), "invalid JSON produced: %s", raw)
 
 			// Strip wrapping JSON to match the expected format.
 			got := raw[5 : len(raw)-1]
@@ -73,10 +70,9 @@ func TestFloat64Val(t *testing.T) {
 }
 
 func TestJSONStringHTMLEscape(t *testing.T) {
-	var buf bytes.Buffer
-	w := New(&buf)
+	w := New(nil)
 	w.JSONString("a&b<c>")
-	assert.Equal(t, `"a\u0026b\u003cc\u003e"`, buf.String())
+	assert.Equal(t, `"a\u0026b\u003cc\u003e"`, string(w.Bytes()))
 }
 
 func BenchmarkFloat64Val(b *testing.B) {
@@ -92,16 +88,15 @@ func BenchmarkFloat64Val(b *testing.B) {
 
 	for _, bb := range benchmarks {
 		b.Run(bb.name, func(b *testing.B) {
-			var buf bytes.Buffer
-			buf.Grow(64)
-			w := New(&buf)
+			dst := make([]byte, 0, 64)
 
 			b.ReportAllocs()
 			b.ResetTimer()
 
 			for b.Loop() {
-				buf.Reset()
+				w := New(dst[:0])
 				w.Float64Val(bb.input)
+				dst = w.Bytes()
 			}
 		})
 	}

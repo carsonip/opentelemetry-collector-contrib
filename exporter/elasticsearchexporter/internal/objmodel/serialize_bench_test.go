@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"fmt"
 	"testing"
-
-	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/jsonwriter"
 )
 
 // newECSLogDocument builds a fat ECS-style log document: many dotted string
@@ -65,12 +63,10 @@ func BenchmarkDocumentSerializeJSON(b *testing.B) {
 		b.Run(fmt.Sprintf("fields_%d", n), func(b *testing.B) {
 			doc := newECSLogDocument(n)
 			doc.Dedup(nil)
-			var buf bytes.Buffer
-			w := jsonwriter.New(&buf)
+			var dst []byte
 			b.ReportAllocs()
 			for b.Loop() {
-				buf.Reset()
-				doc.writeJSON(w, true)
+				dst = doc.appendJSON(dst[:0], true)
 			}
 		})
 	}

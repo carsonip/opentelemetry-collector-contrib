@@ -6,6 +6,7 @@ package otelserializer
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -204,4 +205,72 @@ func TestSerializeLog(t *testing.T) {
 			assert.Equal(t, tt.expected, result, eventAsJSON)
 		})
 	}
+}
+
+// TestSerializeLogAppendsToBuffer checks that the document is appended to the
+// buffer whatever its state: empty, holding earlier content with too little
+// spare capacity for the document, or with room to spare.
+func TestSerializeLogAppendsToBuffer(t *testing.T) {
+	logs := plog.NewLogs()
+	resourceLogs := logs.ResourceLogs().AppendEmpty()
+	scopeLogs := resourceLogs.ScopeLogs().AppendEmpty()
+	record := scopeLogs.LogRecords().AppendEmpty()
+	record.Body().SetStr(strings.Repeat("a long \"quoted\" body ", 200))
+	record.Attributes().PutStr("key", "value")
+
+	ser, err := New()
+	require.NoError(t, err)
+	serialize := func(buf *bytes.Buffer) {
+		require.NoError(t, ser.SerializeLog(resourceLogs.Resource(), "", scopeLogs.Scope(), "", record, elasticsearch.Index{}, buf))
+	}
+
+	var want bytes.Buffer
+	serialize(&want)
+	require.True(t, json.Valid(want.Bytes()))
+
+	const prefix = "earlier content\n"
+	for name, spare := range map[string]int{
+		"no spare capacity":    0,
+		"too little capacity":  64,
+		"enough capacity":      2 * want.Len(),
+		"exactly the capacity": want.Len(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			buf := bytes.NewBuffer(make([]byte, 0, len(prefix)+spare))
+			buf.WriteString(prefix)
+			serialize(buf)
+			assert.Equal(t, prefix+want.String(), buf.String())
+		})
+	}
+}
+
+func BenchmarkSerializeLogBuffer(b *testing.B) {
+	logs := plog.NewLogs()
+	resourceLogs := logs.ResourceLogs().AppendEmpty()
+	resourceLogs.Resource().Attributes().PutStr("service.name", "checkout")
+	scopeLogs := resourceLogs.ScopeLogs().AppendEmpty()
+	record := scopeLogs.LogRecords().AppendEmpty()
+	record.Body().SetStr("request completed id=00000001 method=GET path=/api/v1/items status=200 duration_ms=35")
+	record.Attributes().PutStr("http.request.method", "GET")
+	record.Attributes().PutInt("http.response.status_code", 200)
+	ser, err := New()
+	require.NoError(b, err)
+
+	// reused is the steady state of a pooled buffer; cold is a buffer that has
+	// never been written to, as handed out by an empty pool.
+	b.Run("reused", func(b *testing.B) {
+		var buf bytes.Buffer
+		b.ReportAllocs()
+		for b.Loop() {
+			buf.Reset()
+			_ = ser.SerializeLog(resourceLogs.Resource(), "", scopeLogs.Scope(), "", record, elasticsearch.Index{}, &buf)
+		}
+	})
+	b.Run("cold", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var buf bytes.Buffer
+			_ = ser.SerializeLog(resourceLogs.Resource(), "", scopeLogs.Scope(), "", record, elasticsearch.Index{}, &buf)
+		}
+	})
 }

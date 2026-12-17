@@ -25,12 +25,33 @@ func (*Serializer) SerializeExemplar(
 	temporality string,
 	dpAttrs pcommon.Map,
 ) error {
-	value, err := datapoints.ExemplarValue(e)
+	b, err := appendExemplar(buf.AvailableBuffer(), resource, resourceSchemaURL, scope, scopeSchemaURL, idx, e, metric, temporality, dpAttrs)
 	if err != nil {
 		return err
 	}
+	buf.Write(b)
+	return nil
+}
 
-	w := newJSONWriter(buf)
+// appendExemplar appends the serialized exemplar to dst.
+func appendExemplar(
+	dst []byte,
+	resource pcommon.Resource,
+	resourceSchemaURL string,
+	scope pcommon.InstrumentationScope,
+	scopeSchemaURL string,
+	idx elasticsearch.Index,
+	e pmetric.Exemplar,
+	metric pmetric.Metric,
+	temporality string,
+	dpAttrs pcommon.Map,
+) ([]byte, error) {
+	value, err := datapoints.ExemplarValue(e)
+	if err != nil {
+		return nil, err
+	}
+
+	w := newJSONWriter(dst)
 	w.StartObject()
 	first := true
 	first = w.writeTimestampEpochMillisField("@timestamp", e.Timestamp(), first)
@@ -50,5 +71,5 @@ func (*Serializer) SerializeExemplar(
 	w.Key("value", first)
 	w.writeValue(value, false)
 	w.EndObject()
-	return nil
+	return w.Bytes(), nil
 }

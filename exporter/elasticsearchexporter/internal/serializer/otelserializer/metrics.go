@@ -20,9 +20,17 @@ func (*Serializer) SerializeMetrics(resource pcommon.Resource, resourceSchemaURL
 	if len(dataPoints) == 0 {
 		return nil, nil
 	}
+	doc, dynamicTemplates := appendMetrics(buf.AvailableBuffer(), resource, resourceSchemaURL, scope, scopeSchemaURL, dataPoints, validationErrors, idx)
+	buf.Write(doc)
+	return dynamicTemplates, nil
+}
+
+// appendMetrics appends the document for dataPoints, which must not be empty,
+// to dst. It also returns the dynamic templates of the document.
+func appendMetrics(dst []byte, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, dataPoints []datapoints.DataPoint, validationErrors *[]error, idx elasticsearch.Index) ([]byte, map[string]string) {
 	dp0 := dataPoints[0]
 
-	w := newJSONWriter(buf)
+	w := newJSONWriter(dst)
 	w.StartObject()
 	first := true
 	first = w.writeTimestampEpochMillisField("@timestamp", dp0.Timestamp(), first)
@@ -37,7 +45,7 @@ func (*Serializer) SerializeMetrics(resource pcommon.Resource, resourceSchemaURL
 	first = w.writeScope(scope, scopeSchemaURL, true, first)
 	dynamicTemplates := serializeDataPoints(&w, dataPoints, validationErrors, first)
 	w.EndObject()
-	return dynamicTemplates, nil
+	return w.Bytes(), dynamicTemplates
 }
 
 func serializeDataPoints(w *jsonWriter, dataPoints []datapoints.DataPoint, validationErrors *[]error, first bool) map[string]string {
