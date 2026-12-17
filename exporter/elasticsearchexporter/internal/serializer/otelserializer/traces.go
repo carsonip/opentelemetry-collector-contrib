@@ -35,6 +35,7 @@ func (*Serializer) SerializeSpanEvent(resource pcommon.Resource, resourceSchemaU
 	first = w.writeResource(resource, resourceSchemaURL, false, first)
 	_ = w.writeScope(scope, scopeSchemaURL, false, first)
 	w.EndObject()
+	w.Flush()
 }
 
 func (*Serializer) SerializeSpan(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span, idx elasticsearch.Index, buf *bytes.Buffer) error {
@@ -59,6 +60,7 @@ func (*Serializer) SerializeSpan(resource pcommon.Resource, resourceSchemaURL st
 	first = w.writeResource(resource, resourceSchemaURL, false, first)
 	_ = w.writeScope(scope, scopeSchemaURL, false, first)
 	w.EndObject()
+	w.Flush()
 	return nil
 }
 

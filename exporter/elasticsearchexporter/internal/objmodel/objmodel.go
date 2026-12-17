@@ -314,6 +314,7 @@ func (doc *Document) Serialize(buf *bytes.Buffer, dedot bool, protectedSet map[s
 	doc.Dedup(protectedSet)
 	jw := jsonwriter.New(buf)
 	doc.writeJSON(jw, dedot)
+	jw.Flush()
 	return nil
 }
 

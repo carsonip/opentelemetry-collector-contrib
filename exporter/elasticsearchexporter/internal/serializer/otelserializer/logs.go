@@ -38,6 +38,7 @@ func (*Serializer) SerializeLog(resource pcommon.Resource, resourceSchemaURL str
 	first = w.writeScope(scope, scopeSchemaURL, false, first)
 	writeLogBody(&w, record, first)
 	w.EndObject()
+	w.Flush()
 	return nil
 }
 

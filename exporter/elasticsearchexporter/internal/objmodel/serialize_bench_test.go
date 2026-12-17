@@ -70,7 +70,9 @@ func BenchmarkDocumentSerializeJSON(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				buf.Reset()
+				w.B = buf.AvailableBuffer()
 				doc.writeJSON(w, true)
+				w.Flush()
 			}
 		})
 	}

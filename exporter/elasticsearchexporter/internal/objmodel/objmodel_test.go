@@ -408,6 +408,7 @@ func TestValue_Serialize(t *testing.T) {
 			var buf bytes.Buffer
 			w := jsonwriter.New(&buf)
 			test.value.writeJSON(w, false)
+			w.Flush()
 			assert.Equal(t, test.want, buf.String())
 		})
 	}

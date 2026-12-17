@@ -45,6 +45,7 @@ func TestWriteAttributes_Deduplication(t *testing.T) {
 	w.StartObject()
 	w.writeAttributes(attributes, false, true)
 	w.EndObject()
+	w.Flush()
 
 	// Parse and verify the output
 	var result map[string]any

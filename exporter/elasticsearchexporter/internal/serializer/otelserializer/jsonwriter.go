@@ -29,13 +29,11 @@ func (w *jsonWriter) writeTimestampField(key string, timestamp pcommon.Timestamp
 	msec := nsec / 1e6
 	nsec -= msec * 1e6
 	first = w.Key(key, first)
-	w.Buf.WriteByte('"')
-	b := strconv.AppendUint(w.Buf.AvailableBuffer(), msec, 10)
-	w.Buf.Write(b)
-	w.Buf.WriteByte('.')
-	b = strconv.AppendUint(w.Buf.AvailableBuffer(), nsec, 10)
-	w.Buf.Write(b)
-	w.Buf.WriteByte('"')
+	w.B = append(w.B, '"')
+	w.B = strconv.AppendUint(w.B, msec, 10)
+	w.B = append(w.B, '.')
+	w.B = strconv.AppendUint(w.B, nsec, 10)
+	w.B = append(w.B, '"')
 	return first
 }
 
@@ -74,10 +72,9 @@ func (w *jsonWriter) writeTraceIDField(id pcommon.TraceID, first bool) bool {
 		return first
 	}
 	first = w.Key("trace_id", first)
-	w.Buf.WriteByte('"')
-	b := hex.AppendEncode(w.Buf.AvailableBuffer(), id[:])
-	w.Buf.Write(b)
-	w.Buf.WriteByte('"')
+	w.B = append(w.B, '"')
+	w.B = hex.AppendEncode(w.B, id[:])
+	w.B = append(w.B, '"')
 	return first
 }
 
@@ -86,10 +83,9 @@ func (w *jsonWriter) writeSpanIDField(key string, id pcommon.SpanID, first bool)
 		return first
 	}
 	first = w.Key(key, first)
-	w.Buf.WriteByte('"')
-	b := hex.AppendEncode(w.Buf.AvailableBuffer(), id[:])
-	w.Buf.Write(b)
-	w.Buf.WriteByte('"')
+	w.B = append(w.B, '"')
+	w.B = hex.AppendEncode(w.B, id[:])
+	w.B = append(w.B, '"')
 	return first
 }
 
@@ -183,10 +179,9 @@ func (w *jsonWriter) writeValue(val pcommon.Value, stringifyMaps bool) {
 	case pcommon.ValueTypeInt:
 		w.Int64Val(val.Int())
 	case pcommon.ValueTypeBytes:
-		w.Buf.WriteByte('"')
-		b := hex.AppendEncode(w.Buf.AvailableBuffer(), val.Bytes().AsRaw())
-		w.Buf.Write(b)
-		w.Buf.WriteByte('"')
+		w.B = append(w.B, '"')
+		w.B = hex.AppendEncode(w.B, val.Bytes().AsRaw())
+		w.B = append(w.B, '"')
 	case pcommon.ValueTypeMap:
 		if stringifyMaps {
 			w.JSONString(val.AsString())
@@ -266,7 +261,7 @@ func (w *jsonWriter) writeGeolocationAttributes(attributes pcommon.Map, first bo
 			first = w.Key(k, first)
 			w.StartArray()
 			w.Float64Val(geo.lon)
-			w.Buf.WriteByte(',')
+			w.B = append(w.B, ',')
 			w.Float64Val(geo.lat)
 			w.EndArray()
 			continue

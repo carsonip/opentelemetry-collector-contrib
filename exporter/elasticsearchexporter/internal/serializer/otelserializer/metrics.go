@@ -37,6 +37,7 @@ func (*Serializer) SerializeMetrics(resource pcommon.Resource, resourceSchemaURL
 	first = w.writeScope(scope, scopeSchemaURL, true, first)
 	dynamicTemplates := serializeDataPoints(&w, dataPoints, validationErrors, first)
 	w.EndObject()
+	w.Flush()
 	return dynamicTemplates, nil
 }
 

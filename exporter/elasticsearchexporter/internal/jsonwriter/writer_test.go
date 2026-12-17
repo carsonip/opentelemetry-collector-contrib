@@ -59,6 +59,7 @@ func TestFloat64Val(t *testing.T) {
 
 			w := New(&buf)
 			w.Float64Val(tt.input)
+			w.Flush()
 			buf.WriteByte('}')
 
 			raw := buf.String()
@@ -76,6 +77,7 @@ func TestJSONStringHTMLEscape(t *testing.T) {
 	var buf bytes.Buffer
 	w := New(&buf)
 	w.JSONString("a&b<c>")
+	w.Flush()
 	assert.Equal(t, `"a\u0026b\u003cc\u003e"`, buf.String())
 }
 
@@ -100,7 +102,7 @@ func BenchmarkFloat64Val(b *testing.B) {
 			b.ResetTimer()
 
 			for b.Loop() {
-				buf.Reset()
+				w.B = w.B[:0]
 				w.Float64Val(bb.input)
 			}
 		})
