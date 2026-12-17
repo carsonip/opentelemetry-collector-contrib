@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,14 +62,70 @@ func TestJSONStringRandomMatchesReference(t *testing.T) {
 	}
 }
 
-// jsonStringReference is the pre-fast-path implementation.
-func jsonStringReference(w *Writer, s string) { w.jsonStringSlow(s) }
+// jsonStringReference is the previous Buffer-call based implementation.
+func jsonStringReference(w *Writer, s string) {
+	w.Buf.WriteByte('"')
+	p := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if escapeTable[c] == 0 {
+				i++
+				continue
+			}
+			w.Buf.WriteString(s[p:i])
+			switch c {
+			case '\\':
+				w.Buf.WriteString(`\\`)
+			case '"':
+				w.Buf.WriteString(`\"`)
+			case '\b':
+				w.Buf.WriteString(`\b`)
+			case '\f':
+				w.Buf.WriteString(`\f`)
+			case '\n':
+				w.Buf.WriteString(`\n`)
+			case '\r':
+				w.Buf.WriteString(`\r`)
+			case '\t':
+				w.Buf.WriteString(`\t`)
+			default:
+				w.Buf.WriteString(`\u00`)
+				w.Buf.WriteByte(hexChars[c>>4])
+				w.Buf.WriteByte(hexChars[c&0xf])
+			}
+			i++
+			p = i
+			continue
+		}
+		runeValue, runeWidth := utf8.DecodeRuneInString(s[i:])
+		if runeValue == utf8.RuneError && runeWidth == 1 {
+			w.Buf.WriteString(s[p:i])
+			w.Buf.WriteString(`\ufffd`)
+			i++
+			p = i
+			continue
+		}
+		if runeValue == '\u2028' || runeValue == '\u2029' {
+			w.Buf.WriteString(s[p:i])
+			w.Buf.WriteString(`\u202`)
+			w.Buf.WriteByte(hexChars[runeValue&0xf])
+			i += runeWidth
+			p = i
+			continue
+		}
+		i += runeWidth
+	}
+	w.Buf.WriteString(s[p:])
+	w.Buf.WriteByte('"')
+}
 
 var benchStrings = map[string]string{
 	"Key":        "attributes.http.request.method",
 	"ShortValue": "GET",
 	"Message":    "request completed successfully for user 12345 in 35ms",
 	"Escapes":    "line1\nline2\t\"quoted\"",
+	"JSONBody":   `{"@timestamp":"2026-12-15T11:54:00.123Z","log.level":"info","message":"request completed id=00000001 status=200"}`,
 	"UTF8":       "caf\u00e9 r\u00e9sum\u00e9 na\u00efve",
 }
 

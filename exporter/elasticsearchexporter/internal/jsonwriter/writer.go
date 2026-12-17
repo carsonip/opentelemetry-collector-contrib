@@ -160,9 +160,13 @@ func safeASCII(s string) bool {
 	return true
 }
 
-// jsonStringSlow writes a JSON-escaped string that safeASCII rejected.
+// jsonStringSlow writes a JSON-escaped string that safeASCII rejected. The
+// output is built in the buffer's spare capacity and written once. Most
+// escapes add a single byte, so twice the input length is reserved up front;
+// append still handles anything longer.
 func (w *Writer) jsonStringSlow(s string) {
-	w.Buf.WriteByte('"')
+	w.Buf.Grow(2*len(s) + 2)
+	b := append(w.Buf.AvailableBuffer(), '"')
 	p := 0
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -171,26 +175,24 @@ func (w *Writer) jsonStringSlow(s string) {
 				i++
 				continue
 			}
-			w.Buf.WriteString(s[p:i])
+			b = append(b, s[p:i]...)
 			switch c {
 			case '\\':
-				w.Buf.WriteString(`\\`)
+				b = append(b, '\\', '\\')
 			case '"':
-				w.Buf.WriteString(`\"`)
+				b = append(b, '\\', '"')
 			case '\b':
-				w.Buf.WriteString(`\b`)
+				b = append(b, '\\', 'b')
 			case '\f':
-				w.Buf.WriteString(`\f`)
+				b = append(b, '\\', 'f')
 			case '\n':
-				w.Buf.WriteString(`\n`)
+				b = append(b, '\\', 'n')
 			case '\r':
-				w.Buf.WriteString(`\r`)
+				b = append(b, '\\', 'r')
 			case '\t':
-				w.Buf.WriteString(`\t`)
+				b = append(b, '\\', 't')
 			default:
-				w.Buf.WriteString(`\u00`)
-				w.Buf.WriteByte(hexChars[c>>4])
-				w.Buf.WriteByte(hexChars[c&0xf])
+				b = append(b, '\\', 'u', '0', '0', hexChars[c>>4], hexChars[c&0xf])
 			}
 			i++
 			p = i
@@ -198,24 +200,25 @@ func (w *Writer) jsonStringSlow(s string) {
 		}
 		runeValue, runeWidth := utf8.DecodeRuneInString(s[i:])
 		if runeValue == utf8.RuneError && runeWidth == 1 {
-			w.Buf.WriteString(s[p:i])
-			w.Buf.WriteString(`\ufffd`)
+			b = append(b, s[p:i]...)
+			b = append(b, `\ufffd`...)
 			i++
 			p = i
 			continue
 		}
 		if runeValue == '\u2028' || runeValue == '\u2029' {
-			w.Buf.WriteString(s[p:i])
-			w.Buf.WriteString(`\u202`)
-			w.Buf.WriteByte(hexChars[runeValue&0xf])
+			b = append(b, s[p:i]...)
+			b = append(b, `\u202`...)
+			b = append(b, hexChars[runeValue&0xf])
 			i += runeWidth
 			p = i
 			continue
 		}
 		i += runeWidth
 	}
-	w.Buf.WriteString(s[p:])
-	w.Buf.WriteByte('"')
+	b = append(b, s[p:]...)
+	b = append(b, '"')
+	w.Buf.Write(b)
 }
 
 const hexChars = "0123456789abcdef"
